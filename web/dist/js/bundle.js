@@ -3136,19 +3136,25 @@ async function saveSchedules() {
   }
 }
 
-$('schAdd')?.addEventListener('click', () => {
-  syncSchedulesFromDom();
-  const sel = $('schAddSel');
-  const id = sel && sel.value;
-  if (!id) return;
-  schItems.push({
-    uid: id, enabled: true, time_of_day: '07:20', jitter_min: 15,
-    distance_km: 4.25, duration_min: 24, run_mode: 1, sport_type: 1,
-  });
-  renderSchedules();
-});
-
+/// 所有按钮都走 document 级委托。
+///
+/// 这些按钮是 `renderSchedules` 生成后塞进 DOM 的，脚本加载那一刻还不存在；
+/// 直接 `$('id').addEventListener` 只会绑到一个 null，点了没反应。
 document.addEventListener('click', async ev => {
+  const addBtn = ev.target.closest('#schAdd');
+  if (addBtn) {
+    syncSchedulesFromDom();
+    const sel = $('schAddSel');
+    const id = sel && sel.value;
+    if (!id) return;
+    schItems.push({
+      uid: id, enabled: true, time_of_day: '07:20', jitter_min: 15,
+      distance_km: 4.25, duration_min: 24, run_mode: 1, sport_type: 1,
+    });
+    renderSchedules();
+    return;
+  }
+
   const btn = ev.target.closest('#schSave, [data-act]');
   if (!btn) return;
   if (btn.id === 'schSave') return saveSchedules();
