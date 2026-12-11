@@ -75,6 +75,15 @@ pub(super) struct Schedule {
     /// 当日随机偏移上限（分钟），0 表示不偏移。
     #[serde(default)]
     pub jitter_min: i64,
+    /// 生效起始日 `YYYY-MM-DD`；空表示不限制。
+    #[serde(default)]
+    pub start_date: String,
+    /// 生效截止日 `YYYY-MM-DD`（含当天）；空表示不限制。
+    #[serde(default)]
+    pub end_date: String,
+    /// 学期目标里程（公里）；0 表示不按目标停。
+    #[serde(default)]
+    pub target_km: f64,
     pub distance_km: f64,
     pub duration_min: f64,
     #[serde(default = "d_run_mode")]
@@ -94,12 +103,51 @@ impl Schedule {
         Some(h * 60 + m)
     }
 
+    /// 今天是否落在生效区间内。两个日期都空表示不限。
+    ///
+    /// 用字符串比较即可：`YYYY-MM-DD` 字典序与日期序一致。
+    fn active_on(&self, day: &str) -> bool {
+        if !self.start_date.is_empty() && day < self.start_date.as_str() {
+            return false;
+        }
+        if !self.end_date.is_empty() && day > self.end_date.as_str() {
+            return false;
+        }
+        true
+    }
+
     /// 当天实际执行的分钟数（含稳定偏移）。
     fn target_minutes(&self, day: &str) -> Option<i64> {
         let base = self.base_minutes()?;
         let off = stable_offset(&self.uid, day, self.jitter_min);
         Some((base + off).clamp(0, 24 * 60 - 1))
     }
+}
+
+/// `YYYY-MM-DD` 的粗校验：位数、分隔符、月日范围。
+fn is_day(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let part = |range: std::ops::Range<usize>| -> Option<u32> {
+        let seg = &text[range];
+        if seg.bytes().all(|c| c.is_ascii_digit()) {
+            seg.parse().ok()
+        } else {
+            None
+        }
+    };
+    matches!(
+        (part(0..4), part(5..7), part(8..10)),
+        (Some(year), Some(month), Some(day))
+            if year >= 2000 && (1..=12).contains(&month) && (1..=31).contains(&day)
+    )
+}
+
+/// 学期有效里程是否已达目标。`target_km <= 0` 表示不按目标停。
+fn reached_target(valid_m: f64, target_km: f64) -> bool {
+    target_km > 0.0 && valid_m >= target_km * 1000.0
 }
 
 /// 同一账号同一天恒定、不同天不同的偏移。
@@ -258,9 +306,26 @@ pub(super) fn snapshot() -> Value {
         let now = crate::crypto::envelope::now_ms();
         let day = today(now);
         let today_map = s.state.days.get(&day).cloned().unwrap_or_default();
+        // 条目的「阶段」由日期算出来，不落盘：改了日期立刻反映。
+        let phases: serde_json::Map<String, Value> = s
+            .file
+            .items
+            .iter()
+            .map(|it| {
+                let p = if !it.start_date.is_empty() && day < it.start_date {
+                    "未开始"
+                } else if !it.end_date.is_empty() && day > it.end_date {
+                    "已结束"
+                } else {
+                    "进行中"
+                };
+                (it.uid.clone(), Value::String(p.into()))
+            })
+            .collect();
         json!({
             "items": s.file.items,
             "today": today_map,
+            "phase": phases,
             "day": day,
             "nowMinutes": local_minutes(now),
             "graceMin": GRACE_MIN,
@@ -289,6 +354,17 @@ pub(super) fn replace(items: Vec<Schedule>) -> Result<(), String> {
         }
         if !(0..=120).contains(&it.jitter_min) {
             return Err(format!("随机范围需在 0~120 分钟之间：{}", it.jitter_min));
+        }
+        for (name, v) in [("起始日", &it.start_date), ("截止日", &it.end_date)] {
+            if !v.is_empty() && !is_day(v) {
+                return Err(format!("{name}格式不对（要 YYYY-MM-DD）：{v}"));
+            }
+        }
+        if !it.start_date.is_empty() && !it.end_date.is_empty() && it.start_date > it.end_date {
+            return Err("起始日晚于截止日".into());
+        }
+        if !(0.0..=500.0).contains(&it.target_km) {
+            return Err(format!("目标里程需在 0~500 公里之间：{}", it.target_km));
         }
     }
     with_store(|s| {
@@ -380,6 +456,10 @@ fn tick(state: &Shared) {
             .iter()
             .filter(|it| it.enabled)
             .filter(|it| {
+                // 生效区间外整条计划不参与今天的挑选（配置留着，到期自动恢复）。
+                if !it.active_on(&day) {
+                    return false;
+                }
                 let Some(target) = it.target_minutes(&day) else {
                     return false;
                 };
@@ -469,6 +549,25 @@ fn execute_inner(state: &Shared, sch: &Schedule, day: &str, force: bool) -> RunR
         st.current = Some(sch.uid.clone());
     }
 
+    // 达标即停：查一次本学期有效里程，够了就不再跑。
+    // 只在定时路径生效——手动「立刻执行」是明确要求再跑一次。
+    if !force && sch.target_km > 0.0 {
+        let client = lock_state(state).client().cloned();
+        let reached = client
+            .and_then(|c| crate::api::semester::fetch_summary(&c).ok())
+            .is_some_and(|sm| reached_target(sm.semester_valid_dis, sch.target_km));
+        if reached {
+            let mut st = lock_state(state);
+            st.current = prev_current;
+            return RunRecord {
+                status: "skipped".into(),
+                at_ms: now,
+                rrid: None,
+                reason: Some("已达到目标里程".into()),
+            };
+        }
+    }
+
     let body = json!({
         "distance": sch.distance_km,
         "duration": sch.duration_min,
@@ -511,7 +610,7 @@ fn execute_inner(state: &Shared, sch: &Schedule, day: &str, force: bool) -> RunR
 
 #[cfg(test)]
 mod tests {
-    use super::{GRACE_MIN, Schedule, stable_offset};
+    use super::{GRACE_MIN, Schedule, is_day, reached_target, stable_offset};
 
     fn sch(uid: &str, time: &str, jitter: i64) -> Schedule {
         Schedule {
@@ -519,11 +618,20 @@ mod tests {
             enabled: true,
             time_of_day: time.into(),
             jitter_min: jitter,
+            start_date: String::new(),
+            end_date: String::new(),
+            target_km: 0.0,
             distance_km: 4.0,
             duration_min: 24.0,
             run_mode: 1,
             sport_type: 1,
         }
+    }
+
+    fn with_range(mut s: Schedule, start: &str, end: &str) -> Schedule {
+        s.start_date = start.into();
+        s.end_date = end.into();
+        s
     }
 
     /// 时刻解析：合法值能转成分钟数，越界与乱写返回 None。
@@ -583,4 +691,47 @@ mod tests {
     ///
     /// 用 const 断言：这是编译期就该成立的事，跑测试才有意义太晚。
     const _: () = assert!(GRACE_MIN > 0);
+
+    /// 生效区间：两端都含边界，空值表示不限。
+    #[test]
+    fn active_window_includes_both_ends() {
+        let s = with_range(sch("a", "07:20", 0), "2026-12-01", "2026-12-31");
+        assert!(s.active_on("2026-12-01"), "起始日当天要算生效");
+        assert!(s.active_on("2026-12-15"));
+        assert!(s.active_on("2026-12-31"), "截止日当天要算生效");
+        assert!(!s.active_on("2026-11-30"), "起始日前不生效");
+        assert!(!s.active_on("2027-01-01"), "截止日后已结束");
+    }
+
+    /// 任一为空就不限；两个都空 = 永久。
+    #[test]
+    fn active_window_opens_ended_or_unbounded() {
+        let open = with_range(sch("a", "07:20", 0), "", "");
+        assert!(open.active_on("1999-01-01") && open.active_on("2099-12-31"));
+        let from = with_range(sch("a", "07:20", 0), "2026-12-01", "");
+        assert!(!from.active_on("2026-11-30") && from.active_on("2099-12-31"));
+        let until = with_range(sch("a", "07:20", 0), "", "2026-12-31");
+        assert!(until.active_on("1999-01-01") && !until.active_on("2027-01-01"));
+    }
+
+    /// 达标判定：目标为 0 表示不停；刚好等于目标也算达标。
+    #[test]
+    fn target_stops_only_when_positive_and_reached() {
+        assert!(!reached_target(99_000.0, 0.0), "没设目标就不该停");
+        assert!(reached_target(48_000.0, 48.0), "刚好达标要停");
+        assert!(reached_target(49_000.0, 48.0));
+        assert!(!reached_target(47_999.0, 48.0), "差一米不算达标");
+    }
+
+    /// 日期格式校验：合法值通过，越界与乱写不通过。
+    #[test]
+    fn is_day_checks_format() {
+        assert!(is_day("2026-12-11"));
+        assert!(is_day("2026-01-01"));
+        assert!(!is_day("2026-1-1"), "位数不够");
+        assert!(!is_day("2026/12/11"), "分隔符不对");
+        assert!(!is_day("2026-13-01"), "月份越界");
+        assert!(!is_day("2026-12-32"), "日期越界");
+        assert!(!is_day(""), "空串不通过（空值由调用方另行放过）");
+    }
 }

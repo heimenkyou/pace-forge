@@ -300,10 +300,34 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .sch-name b {
   font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 输入框沿用 `.runform input` 那套视觉令牌。
+ * 只写宽度/字号会落到浏览器默认样式：白底、圆角不同、还带一个原生
+ * 时钟图标——与旁边深色输入框对比像两套界面。 */
 .sch-fields input[type="time"],
 .sch-fields input[type="number"] {
-  width: 100%; padding: 4px 7px; font-size: var(--t-xs);
-  font-variant-numeric: tabular-nums;
+  width: 100%; height: 32px; padding: 0 8px;
+  background: var(--input); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--r-ctl);
+  font-size: var(--t-sm); font-variant-numeric: tabular-nums;
+}
+.sch-fields input:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); outline: none;
+}
+/* 原生时钟图标在深色底上是黑块：压暗它，浅色主题再翻回来。 */
+.sch-fields input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: .5; cursor: pointer; margin-left: 2px;
+  filter: invert(1);
+}
+.sch-fields input[type="time"]::-webkit-calendar-picker-indicator:hover { opacity: .9; }
+:root[data-theme="light"] .sch-fields input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: none;
+  opacity: .55;
+}
+/* 数字框的上下箭头只在悬停时空出来，避免每格都挂一对按钮。 */
+.sch-fields input[type="number"] { appearance: textfield; }
+.sch-fields input[type="number"]::-webkit-inner-spin-button,
+.sch-fields input[type="number"]::-webkit-outer-spin-button {
+  appearance: none; margin: 0;
 }
 .sch-state { font-size: var(--t-xs); color: var(--dim); white-space: nowrap; }
 .sch-state.ok { color: var(--ok); }
