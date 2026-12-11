@@ -575,6 +575,7 @@ pub(crate) fn custom_path_bd09(f: &PlanForm) -> Option<Vec<(f64, f64)>> {
 ///
 /// 每个变体对应 `handle_run` 原来的一个出口，携带的文本逐字不变——
 /// 这是重构的硬约束：同样的输入必须回同样的响应（见 `into_response`）。
+#[derive(Debug)]
 pub(crate) enum RunFailure {
     /// 参数或前置条件不合法：`json_err`（HTTP 200 + `ok:false`）
     BadRequest(String),

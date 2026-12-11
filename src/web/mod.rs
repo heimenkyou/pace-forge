@@ -19,6 +19,7 @@ mod console_auth;
 mod dto;
 mod http;
 mod routes;
+mod schedule;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -40,8 +41,9 @@ use routes::{
     handle_blockers_put, handle_cheat, handle_del_account, handle_device_get, handle_device_put,
     handle_egress_put, handle_fences, handle_login, handle_login_all, handle_login_one,
     handle_logout_one, handle_netcheck, handle_obs_fetch, handle_plan, handle_points, handle_raw,
-    handle_record_detail, handle_records, handle_run, handle_semester, handle_starttimes,
-    handle_switch, handle_toggle,
+    handle_record_detail, handle_records, handle_run, handle_schedule_list, handle_schedule_put,
+    handle_schedule_run_now, handle_schedule_skip, handle_semester, handle_starttimes, handle_switch,
+    handle_toggle,
 };
 
 /// 同时在处理的请求上限。
@@ -356,7 +358,23 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
         (Method::Get, "/api/egress-ip") => json_ok(request, crate::api::egress::cached_json()),
         // 网络自检：生成卡住时用来回答「哪条链路不通」，只探连通性。
         (Method::Get, "/api/netcheck") => handle_netcheck(request),
+        (Method::Get, "/api/schedules") => handle_schedule_list(request),
+        (Method::Put, "/api/schedules") => match read_json(&mut request) {
+            Ok(body) => handle_schedule_put(request, &body),
+            Err(e) => json_err_code(request, 400, &e.to_string()),
+        },
         _ => {
+            if let Some(rest) = path.strip_prefix("/api/schedules/") {
+                // /api/schedules/{uid}/run-now  |  /api/schedules/{uid}/skip
+                let mut it = rest.splitn(2, '/');
+                let uid = it.next().unwrap_or("").to_string();
+                let action = it.next().unwrap_or("");
+                return match (method, action) {
+                    (Method::Post, "run-now") => handle_schedule_run_now(request, state, &uid),
+                    (Method::Post, "skip") => handle_schedule_skip(request, &uid),
+                    _ => json_err_code(request, 404, "unknown schedule action"),
+                };
+            }
             if let Some(rest) = path.strip_prefix("/api/accounts/") {
                 // /api/accounts/{id}/switch  |  /api/accounts/{id}  (DELETE)
                 let mut it = rest.splitn(2, '/');
