@@ -3113,12 +3113,17 @@ function readScheduleRow(el) {
   return s;
 }
 
+/// 把界面上的编辑回读进 `schItems`。
 function syncSchedulesFromDom() {
   document.querySelectorAll('#schList .sch-row').forEach(el => readScheduleRow(el));
 }
 
-async function saveSchedules() {
-  syncSchedulesFromDom();
+/// 只提交，不回读。
+///
+/// 必须和「回读」分开：删除时数组已经少了一条，若再按 DOM 的 `data-i`
+/// 回读，最后一行的下标就越界了（`{...undefined}` → `{}`），提交上去是
+/// `missing field 'uid'`；删中间那行更糟，后面每一行都会错位写进别人的计划。
+async function putSchedules() {
   const msg = $('schMsg');
   try {
     const r = await api('/api/schedules', {
@@ -3134,6 +3139,11 @@ async function saveSchedules() {
   } catch (e) {
     if (msg) msg.innerHTML = `<span class="err">${esc(e.message)}</span>`;
   }
+}
+
+async function saveSchedules() {
+  syncSchedulesFromDom();
+  return putSchedules();
 }
 
 /// 所有按钮都走 document 级委托。
@@ -3167,8 +3177,12 @@ document.addEventListener('click', async ev => {
 
   if (act === 'del') {
     if (!confirm(`删除 ${schAccountName(s.uid)} 的定时计划？今天已跑的不受影响。`)) return;
-    schItems.splice(i, 1);
-    return saveSchedules();
+    const uid = s.uid;
+    // 先回读（保住刚改的字段），再按 uid 过滤——不要用下标：
+    // 数组一删，界面上每一行的 data-i 都还是旧值。
+    syncSchedulesFromDom();
+    schItems = schItems.filter(x => x.uid !== uid);
+    return putSchedules();
   }
 
   btn.disabled = true;
