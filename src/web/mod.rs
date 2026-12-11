@@ -42,8 +42,8 @@ use routes::{
     handle_egress_put, handle_fences, handle_login, handle_login_all, handle_login_one,
     handle_logout_one, handle_netcheck, handle_obs_fetch, handle_plan, handle_points, handle_raw,
     handle_record_detail, handle_records, handle_run, handle_schedule_list, handle_schedule_put,
-    handle_schedule_run_now, handle_schedule_skip, handle_semester, handle_starttimes, handle_switch,
-    handle_toggle,
+    handle_schedule_run_now, handle_schedule_skip, handle_semester, handle_starttimes,
+    handle_switch, handle_toggle,
 };
 
 /// 同时在处理的请求上限。
@@ -111,6 +111,11 @@ pub fn bind(addr: &str) -> Result<Server, Error> {
 /// 监听本身异常时返回 [`Error`]。
 pub fn serve_on(server: &Server) -> Result<(), Error> {
     let state: Shared = Arc::new(Mutex::new(State::restore()));
+
+    // 定时任务线程。没有计划时它只是每 30 秒空扫一次，开销可以忽略；
+    // 有计划时才真正去跑。放在 serve_on 里而不是 `run`，是因为桌面端
+    // 也走 serve_on——那种场景同样希望定时任务在。
+    schedule::spawn(Arc::clone(&state));
 
     println!("Web 控制台已启动: http://{}", server_addr_hint(server));
     match auth_token() {
@@ -370,7 +375,7 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
                 let uid = it.next().unwrap_or("").to_string();
                 let action = it.next().unwrap_or("");
                 return match (method, action) {
-                    (Method::Post, "run-now") => handle_schedule_run_now(request, state, &uid),
+                    (Method::Post, "run-now") => handle_schedule_run_now(request, &state, &uid),
                     (Method::Post, "skip") => handle_schedule_skip(request, &uid),
                     _ => json_err_code(request, 404, "unknown schedule action"),
                 };

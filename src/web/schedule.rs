@@ -42,7 +42,9 @@ static RUN_LOCK: Mutex<()> = Mutex::new(());
 /// 锁中毒时直接恢复继续——这里保护的是「别交叉执行」，不是数据完整性，
 /// 上一个持锁线程 panic 不该让之后的每一次提交都失败。
 pub(super) fn run_guard() -> MutexGuard<'static, ()> {
-    RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    RUN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn d_true() -> bool {
@@ -112,8 +114,11 @@ fn stable_offset(uid: &str, day: &str, jitter_min: i64) -> i64 {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x100_0000_01b3);
     }
-    let span = u64::from((jitter_min * 2 + 1) as u32);
-    #[allow(clippy::cast_possible_wrap, reason = "取模结果小于 2×90，远在 i64 范围内")]
+    let span = u64::from(u32::try_from(jitter_min * 2 + 1).unwrap_or(1));
+    #[allow(
+        clippy::cast_possible_wrap,
+        reason = "取模结果小于 2×90，远在 i64 范围内"
+    )]
     {
         (h % span) as i64 - jitter_min
     }
@@ -227,7 +232,9 @@ impl Store {
 
 /// 对 STORE 做一次读改写。锁中毒时恢复继续（见 `run_guard` 的说明）。
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
-    let mut g = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = STORE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if g.is_none() {
         *g = Some(Store::load());
     }
@@ -379,11 +386,8 @@ fn tick(state: &Shared) {
                 if minutes < target || minutes > target + GRACE_MIN {
                     return false;
                 }
-                match s.state.get(&day, &it.uid) {
-                    // 已经跑过、失败过、主动跳过：今天都不再动
-                    Some(_) => false,
-                    None => true,
-                }
+                // 已经跑过、失败过、主动跳过：今天都不再动
+                s.state.get(&day, &it.uid).is_none()
             })
             .cloned()
             .collect()
@@ -484,10 +488,7 @@ fn execute_inner(state: &Shared, sch: &Schedule, day: &str, force: bool) -> RunR
     match out {
         Ok(v) => {
             let rrid = v.get("recordId").and_then(Value::as_i64);
-            let submitted = v
-                .get("submitted")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let submitted = v.get("submitted").and_then(Value::as_bool).unwrap_or(false);
             if submitted {
                 RunRecord {
                     status: "done".into(),
@@ -579,8 +580,7 @@ mod tests {
     }
 
     /// 宽限窗口必须是正数，否则「到点」永远不成立。
-    #[test]
-    fn grace_window_is_positive() {
-        assert!(GRACE_MIN > 0);
-    }
+    ///
+    /// 用 const 断言：这是编译期就该成立的事，跑测试才有意义太晚。
+    const _: () = assert!(GRACE_MIN > 0);
 }

@@ -37,10 +37,10 @@ pub(crate) fn handle_schedule_put(request: Request, body: &Value) -> Result<(), 
 /// 走与定时完全相同的执行链路，所以同样会检查登录态与「今日已提交」。
 pub(crate) fn handle_schedule_run_now(
     request: Request,
-    state: Shared,
+    state: &Shared,
     uid: &str,
 ) -> Result<(), Error> {
-    match schedule::run_now(&state, uid) {
+    match schedule::run_now(state, uid) {
         Ok(v) => json_ok(request, v),
         Err(msg) => json_err(request, &msg),
     }
