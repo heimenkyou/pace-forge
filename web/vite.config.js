@@ -21,7 +21,7 @@ import { defineConfig } from 'vite';
 
 const FRONTEND = resolve(import.meta.dirname, '../src/web/frontend');
 /* 与旧骨架 <script src> 顺序一致；core.js 的顶层绑定被后面文件直接引用。 */
-const ORDER = ['core', 'session', 'generate', 'map', 'draw', 'records', 'boot'];
+const ORDER = ['core', 'session', 'generate', 'map', 'draw', 'records', 'schedule', 'boot'];
 const LEAFLET = [
   'leaflet.js',
   'leaflet.css',

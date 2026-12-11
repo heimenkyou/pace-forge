@@ -7,7 +7,7 @@
   "scripts": {
     "build": "vite build",
     "test": "bun run build && node --test \"test/*.test.mjs\"",
-    "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/session.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/boot.js"
+    "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/session.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/schedule.js && node --check ../src/web/frontend/js/boot.js"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",
