@@ -3059,7 +3059,7 @@ function renderSchedules(meta) {
       <div class="sch-fields"><input type="time" data-f="time_of_day" value="${esc(s.time_of_day)}" aria-label="时间"></div>
       <div class="sch-fields"><input type="number" data-f="distance_km" step="0.25" min="0.1" max="42" value="${s.distance_km}" aria-label="距离公里"></div>
       <div class="sch-fields"><input type="number" data-f="duration_min" step="1" min="1" max="120" value="${s.duration_min}" aria-label="时长分钟"></div>
-      <div class="sch-fields"><input type="number" data-f="jitter_min" step="5" min="0" max="120" value="${s.jitter_min}" aria-label="浮动分钟"></div>
+      <div class="sch-fields"><input type="number" data-f="jitter_min" step="5" min="0" max="120" value="${s.jitter_min}" aria-label="时间浮动分钟"></div>
       <div>
         <span class="sch-state ${cls}">${esc(label)}${when ? ' ' + when : ''}</span>
         ${reason}
@@ -3075,7 +3075,7 @@ function renderSchedules(meta) {
 
   const head = schItems.length
     ? `<div class="sch-head"><span>账号</span><span>时间</span><span>距离 km</span>
-         <span>时长 分</span><span>浮动 分</span><span>今日</span><span></span></div>`
+         <span>时长 分</span><span>时间浮动 分</span><span>今日</span><span></span></div>`
     : '';
 
   const add = avail.length
@@ -3085,7 +3085,7 @@ function renderSchedules(meta) {
     : '';
 
   const hint = meta
-    ? '<p class="hint">到点自动跑一次，结果记在「今日」列。</p>'
+    ? ''
     : '';
 
   box.innerHTML = `<div class="sch-table">${head}${rows}</div>` +
