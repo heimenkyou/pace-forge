@@ -15,9 +15,9 @@ let schAccounts = [];
 
 const SCH_STATUS = {
   done: ['ok', '已完成'],
-  failed: ['err', '失败'],
+  failed: ['err', '未成功'],
   skipped: ['warn', '已跳过'],
-  running: ['', '执行中'],
+  running: ['', '进行中'],
 };
 
 async function loadSchedules() {
@@ -57,7 +57,7 @@ function renderSchedules(meta) {
 
   const rows = schItems.map((s, i) => {
     const rec = schToday[s.uid];
-    const [cls, label] = rec ? (SCH_STATUS[rec.status] || ['', rec.status]) : ['', '今日未跑'];
+    const [cls, label] = rec ? (SCH_STATUS[rec.status] || ['', rec.status]) : ['', '待执行'];
     const when = rec && rec.at_ms
       ? new Date(rec.at_ms).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
       : '';
@@ -68,17 +68,17 @@ function renderSchedules(meta) {
         <b title="${esc(s.uid)}">${esc(schAccountName(s.uid))}</b>
         ${live ? '' : '<span class="tag warn">未登录</span>'}
       </div>
-      <div class="sch-fields"><input type="time" data-f="time_of_day" value="${esc(s.time_of_day)}" aria-label="计划时刻"></div>
+      <div class="sch-fields"><input type="time" data-f="time_of_day" value="${esc(s.time_of_day)}" aria-label="时间"></div>
       <div class="sch-fields"><input type="number" data-f="distance_km" step="0.25" min="0.1" max="42" value="${s.distance_km}" aria-label="距离公里"></div>
       <div class="sch-fields"><input type="number" data-f="duration_min" step="1" min="1" max="120" value="${s.duration_min}" aria-label="时长分钟"></div>
-      <div class="sch-fields"><input type="number" data-f="jitter_min" step="5" min="0" max="120" value="${s.jitter_min}" aria-label="随机偏移分钟"></div>
+      <div class="sch-fields"><input type="number" data-f="jitter_min" step="5" min="0" max="120" value="${s.jitter_min}" aria-label="浮动分钟"></div>
       <div>
         <span class="sch-state ${cls}">${esc(label)}${when ? ' ' + when : ''}</span>
         ${reason}
         <label class="sch-on"><input type="checkbox" data-f="enabled" ${s.enabled ? 'checked' : ''}> 启用</label>
       </div>
       <div class="sch-acts">
-        <button class="ghost mini" data-act="run" data-i="${i}">执行</button>
+        <button class="ghost mini" data-act="run" data-i="${i}">立即跑</button>
         <button class="ghost mini" data-act="skip" data-i="${i}">跳过</button>
         <button class="ghost mini" data-act="del" data-i="${i}">删除</button>
       </div>
@@ -86,27 +86,24 @@ function renderSchedules(meta) {
   }).join('');
 
   const head = schItems.length
-    ? `<div class="sch-head"><span>账号</span><span>时刻</span><span>距离 km</span>
-         <span>时长 min</span><span>随机 ±min</span><span>今日</span><span></span></div>`
+    ? `<div class="sch-head"><span>账号</span><span>时间</span><span>距离 km</span>
+         <span>时长 分</span><span>浮动 分</span><span>今日</span><span></span></div>`
     : '';
 
   const add = avail.length
     ? `<div class="runform"><select id="schAddSel" aria-label="选择要加计划的账号">
          ${avail.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}
-       </select><button class="ghost" id="schAdd">加计划</button></div>`
+       </select><button class="ghost" id="schAdd">添加</button></div>`
     : '';
 
   const hint = meta
-    ? `<p class="hint">计划时刻按服务器本地时区；「随机」是每天在此范围内取一个固定偏移，
-       避免天天同一秒提交。超过计划时刻 ${meta.graceMin} 分钟仍未执行就不再补跑。
-       距离与时长是提交参数，和「刷跑」面板各自独立。</p>`
+    ? '<p class="hint">到点自动跑一次，结果记在「今日」列。</p>'
     : '';
 
   box.innerHTML = `<div class="sch-table">${head}${rows}</div>` +
-    (rows ? '' : '<div class="empty">还没有定时计划。选一个账号加进来。</div>') +
+    (rows ? '' : '<div class="empty">还没有定时任务</div>') +
     add +
-    `<div class="runform sch-save"><button id="schSave">保存计划</button>
-       <span class="hint">改完字段点保存才生效</span></div>` +
+    `<div class="runform sch-save"><button id="schSave">保存</button></div>` +
     hint +
     '<div id="schMsg" class="msg"></div>';
 }
@@ -188,7 +185,7 @@ document.addEventListener('click', async ev => {
   const msg = $('schMsg');
 
   if (act === 'del') {
-    if (!confirm(`删除 ${schAccountName(s.uid)} 的定时计划？今天已跑的不受影响。`)) return;
+    if (!confirm(`删除 ${schAccountName(s.uid)} 的定时任务？`)) return;
     const uid = s.uid;
     // 先回读（保住刚改的字段），再按 uid 过滤——不要用下标：
     // 数组一删，界面上每一行的 data-i 都还是旧值。
